@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
 - **🛡️ AppleCare at a glance.** Your Mac's plan, end date and a countdown bar, with green / yellow /
   red status, plus your other covered devices (AirPods and more) on the same Apple Account.
 - **🌐 Network at a glance.** Each port (Ethernet, Wi-Fi…) with its device, IP address and
-  hardware MAC address, the default route, and a note when Wi-Fi uses a private address.
+  hardware MAC address, the default route, and whether Private Wi-Fi Address is on.
 - **🪶 Nothing to install.** One bash file. No Python, no jq, no Homebrew, no `sudo`. It only reads.
 - **🔒 No network calls.** Everything comes from the Mac itself.
 
@@ -73,7 +73,7 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
 |---|---|
 | **Hardware** | model name and identifier · chip with CPU (performance + efficiency) and GPU cores · memory · storage and free space · macOS name, version and build · every display with resolution |
 | **AppleCare / warranty** | one card per device: plan (Limited Warranty, AppleCare+…), `ACTIVE` / `ENDING SOON` / `EXPIRED`, end date; a 12-month bar for Apple's one-year Limited Warranty; a nudge to add AppleCare+ in the last 60 days |
-| **Network** | one row per network port: connected or not, device (`en0`), IPv4 (plus IPv6 and extra addresses below it), hardware MAC address, which one has the default route, and the private Wi-Fi address when one is in use. Inactive Thunderbolt ports and bridges are hidden |
+| **Network** | one row per network port: connected or not, device (`en0`), IPv4 (plus IPv6 and extra addresses below it), hardware MAC address, which one has the default route, and whether Wi-Fi's **Private Wi-Fi Address** is on or off (on = the address in use differs from the hardware one; it is compared, since reading the setting needs admin rights). Inactive Thunderbolt ports, bridges and virtual adapters are hidden |
 | **Serial numbers** | the Mac, each external display, and your other covered devices (AirPods…), always last |
 
 Status words are written out, not only coloured, so plain-text copies still make sense.

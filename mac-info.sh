@@ -18,7 +18,7 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.7.2
+VERSION=1.7.3
 
 usage() { sed -n '2,15p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -350,7 +350,12 @@ if (env('MACINFO_NETWORK') !== '0') {
       const extra = [];
       if (r.v4.length > 1) extra.push('also ' + r.v4.slice(1).join(', '));
       if (r.v6.length) extra.push('IPv6 ' + r.v6[0]);
-      if (showMac && r.ether && r.hw && r.ether !== r.hw) extra.push('using private address ' + r.ether);
+      // Private Wi-Fi Address: the address in use (ifconfig ether) differs from the
+      // hardware one. Reading the per-network setting itself needs root, so compare.
+      if (/wi-?fi|airport/i.test(r.port) && r.active && r.ether && r.hw)
+        extra.push(r.ether !== r.hw ? 'Private Wi-Fi Address on' + (showMac ? ': using ' + r.ether : '')
+                                    : 'Private Wi-Fi Address off');
+      else if (showMac && r.ether && r.hw && r.ether !== r.hw) extra.push('using ' + r.ether);
       if (extra.length) out.push('    ' + ' '.repeat(pw + dw + 4) + dim(extra.join(' · ')));
     });
     out.push(rule);
