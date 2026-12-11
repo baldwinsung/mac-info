@@ -18,7 +18,7 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.7.0
+VERSION=1.7.1
 
 usage() { sed -n '2,15p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -325,7 +325,9 @@ if (env('MACINFO_NETWORK') !== '0') {
     const ether = ((/\bether ([0-9a-f:]{17})/i.exec(ifc) || [])[1] || '').toLowerCase();
     const active = /status: active/.test(ifc) || v4.length > 0;
     return Object.assign(p, { v4, v6, ether, active, def: p.dev === defDev });
-  }).filter(p => p.active || !/thunderbolt|bridge/i.test(p.port));
+  // Hidden when inactive: Thunderbolt ports, bridges, and virtual adapters whose MAC
+  // is locally administered (2nd bit of the 1st byte, e.g. 5e:… c2:…: macOS made it up).
+  }).filter(p => p.active || !(/thunderbolt|bridge/i.test(p.port) || (parseInt((p.hw || '0').slice(0, 2), 16) & 2)));
   dbg('network ports', rows);
   if (rows.length) {
     const showMac = env('MACINFO_SERIALS') !== '0';
