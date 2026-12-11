@@ -1,64 +1,40 @@
-# mac-info
+<h1 align="center">mac-info</h1>
 
-**About This Mac, in the terminal.** One read-only script that shows the model,
-chip, memory, storage, macOS version, every connected display, the AppleCare /
-warranty status, and the serial numbers of the Mac, its external displays and
-your other covered devices (AirPods...).
+<p align="center">
+  <b>About This Mac, in your terminal.</b><br>
+  Model, chip, memory, storage, macOS, every display, AppleCare status, and every serial number, in one command.
+</p>
 
-The serial numbers always come **last**, in a block of their own,
-so you can copy the hardware lines into a ticket, a chat or an inventory without
-pasting any serials by accident.
+<p align="center">
+  <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-000000?logo=apple&logoColor=white">
+  <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-supported-555555">
+  <img alt="bash" src="https://img.shields.io/badge/bash-JXA-4EAA25?logo=gnubash&logoColor=white">
+  <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-brightgreen">
+  <img alt="Read-only" src="https://img.shields.io/badge/read--only-no%20sudo-blue">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-yellow">
+</p>
 
-```
-    my-mac  MacBook Pro (16-inch, M5 Pro)
-  ─────────────────────────────────────────────────────────────────
-  Model      MacBook Pro (16-inch, M5 Pro)
-             Model identifier Mac17,8
-  Chip       Apple M5 Pro
-             18-core CPU (6P + 12E) · 20-core GPU
-  Memory     24 GB
-  Storage    995 GB
-             918 GB available
-  macOS      macOS Golden Gate 27.2.1
-             Build 26B131
-  Displays   4
-             1 built-in + 3 external
-             1  Built-in Liquid Retina XDR display  1728 × 1117 @ 120 Hz
-             2  Thunderbolt Display                 2560 × 1440 @ 60 Hz
-             3  Thunderbolt Display                 2560 × 1440 @ 60 Hz
-             4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
-  ─────────────────────────────────────────────────────────────────
-  AppleCare / warranty
-  ● MacBook Pro (16-inch, M5 Pro)                            ACTIVE
-    Limited Warranty · until September 22, 2027
-    █████████████████████████████░░░░░░░░░  9 of 12 months left
-  ● AirPods 4                                               EXPIRED
-    No coverage
-  External displays are not covered here.
-  ─────────────────────────────────────────────────────────────────
-  Serial numbers
-  Mac         MacBook Pro (16-inch, M5 Pro)  XXXXXXXXXX
-  Display 2   Thunderbolt Display            C02XXXXXXXXX
-  Display 3   Thunderbolt Display            C02XXXXXXXXX
-  Display 4   Thunderbolt Display            C02XXXXXXXXX
-  Headphones  AirPods 4 · My AirPods         XXXXXXXXXX
-  The built-in display has no serial of its own.
-```
-
-In a terminal it is in colour (green / yellow / red status dots and badges); piped or
-with `--no-color` it is plain text, and the ACTIVE / ENDING SOON / EXPIRED badges still
-say it in words. The bar is drawn only for Apple's one-year Limited Warranty, whose
-length is known; within 60 days of the end it turns yellow and suggests AppleCare+.
-
-## Run it
-
-Once, without installing:
+<p align="center">
+  <img src="screenshots/mac-info.png" width="640" alt="mac-info output: hardware summary, AppleCare / warranty, serial numbers">
+</p>
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash
 ```
 
-Install as `~/bin/mac-info`:
+## Why
+
+- **📋 Paste-friendly.** Serial numbers always come **last**, in their own block. Copy everything
+  above it into a ticket, chat or inventory without leaking a serial. Or drop them entirely with
+  `--without-serialnumbers`.
+- **🖥️ Every display, by name.** Built-in and external, with resolution and refresh rate, plus the
+  real Apple serial of each external display (e.g. `C02…`), not just the EDID number.
+- **🛡️ AppleCare at a glance.** Your Mac's plan, end date and a countdown bar, with green / yellow /
+  red status, plus your other covered devices (AirPods and more) on the same Apple Account.
+- **🪶 Nothing to install.** One bash file. No Python, no jq, no Homebrew, no `sudo`. It only reads.
+- **🔒 No network calls.** Everything comes from the Mac itself.
+
+## Install
 
 ```sh
 mkdir -p ~/bin
@@ -67,54 +43,80 @@ chmod +x ~/bin/mac-info
 mac-info
 ```
 
-(Add `~/bin` to your `PATH` if it isn't already, or run `~/bin/mac-info`.)
+Add `~/bin` to your `PATH` if it isn't already, or run `~/bin/mac-info`.
 
 ## Options
 
 | Option | What it does |
 |---|---|
+| *(none)* | everything: hardware, AppleCare / warranty, serial numbers |
 | `--without-warranty`, `--without-applecare` | leave out the AppleCare / warranty section |
-| `--without-serialnumbers`, `--without-serials` | leave out every serial number (Mac, displays, other devices): the output is safe to paste anywhere |
+| `--without-serialnumbers`, `--without-serials` | leave out every serial number (Mac, displays, other devices): safe to paste anywhere |
 | `--no-color` | plain text (also `NO_COLOR=1`, or when piped) |
 | `--debug` | print, on stderr, where each value came from |
 | `--version`, `--help` | |
 
-With the one-line `curl | bash`, pass options after `bash -s --`:
+Options combine: `mac-info --without-serialnumbers --without-warranty` prints only the hardware
+summary. With the one-line `curl | bash`, put options after `bash -s --`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash -s -- --without-warranty
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash -s -- --without-serialnumbers
 ```
 
-Options combine: `mac-info --without-serialnumbers --without-warranty` prints only the hardware summary.
+## What you get
+
+| Section | Shows |
+|---|---|
+| **Hardware** | model name and identifier · chip with CPU (performance + efficiency) and GPU cores · memory · storage and free space · macOS name, version and build · every display with resolution |
+| **AppleCare / warranty** | one card per device: plan (Limited Warranty, AppleCare+…), `ACTIVE` / `ENDING SOON` / `EXPIRED`, end date; a 12-month bar for Apple's one-year Limited Warranty; a nudge to add AppleCare+ in the last 60 days |
+| **Serial numbers** | the Mac, each external display, and your other covered devices (AirPods…), always last |
+
+Status words are written out, not only coloured, so plain-text copies still make sense.
 
 ## Where the data comes from
 
-| Line | Source |
+| What | Source |
 |---|---|
-| Model, chip, memory, Mac serial | `system_profiler SPHardwareDataType`; marketing name from the device tree, the About This Mac cache, or Apple's model table |
+| Model, chip, memory, Mac serial | `system_profiler SPHardwareDataType`; the marketing name ("MacBook Pro (16-inch, M5 Pro)") from the `IODeviceTree` registry |
 | Storage | `diskutil info /` (the startup disk's APFS container) |
 | macOS | `sw_vers`; the name from a built-in table, or Setup Assistant's license file for newer releases |
 | Displays | `system_profiler SPDisplaysDataType` |
-| Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown instead, marked `EDID` |
-| AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one file per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/<serial>.json` (plan, e.g. Limited Warranty or AppleCare+, and the expiry date). This Mac is the file named after its serial; the others (AirPods, iPhone…) get a line too, and their serials join the Serial numbers block, with their model when they have paired with this Mac over Bluetooth and report the same serial (`system_profiler SPBluetoothDataType`; Apple product ID → model, else the device's Bluetooth name). No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
+| Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown, marked `EDID` |
+| AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one JSON per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/` |
+| Other devices' models | `system_profiler SPBluetoothDataType`, when the device has paired with this Mac and reports the same serial (Apple product ID → model, else its Bluetooth name) |
 
 ```mermaid
 flowchart LR
-  SP[system_profiler] --> M[mac-info]
+  SP[system_profiler] --> M((mac-info))
   IO[ioreg] --> M
   DU[diskutil] --> M
   SW[sw_vers] --> M
-  NDO[NewDeviceOutreach cache] --> M
-  M --> H[hardware summary]
-  M --> S[serial numbers]
+  NDO[coverage cache] --> M
+  BT[Bluetooth] --> M
+  M --> H[Hardware]
   M --> W[AppleCare / warranty]
+  M --> S[Serial numbers]
 ```
+
+## FAQ
+
+**The warranty section says NOT CACHED.** macOS only fetches coverage when you open
+**System Settings › General › About**. Open it once, then run `mac-info` again. You can also look
+the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com).
+
+**Why does a device show "model unknown"?** Its model comes from this Mac's Bluetooth list. Devices
+that have never paired with this Mac (an iPhone, AirPods used only with a phone) show their serial
+and coverage only.
+
+**Why no serial for the built-in display?** It is part of the Mac; the Mac's serial covers it.
+
+**Something looks wrong.** Run `mac-info --debug` and open an issue with the `[debug]` lines
+(remove any serials you don't want to share).
 
 ## Requirements
 
-macOS 12 or later, Apple Silicon or Intel. Nothing to install: it is a bash
-wrapper around JavaScript for Automation (`osascript -l JavaScript`), so it needs
-no Python, no jq, no Homebrew and no `sudo`. It reads only; it changes nothing.
+macOS 12 or later, Apple Silicon or Intel. It is a bash wrapper around JavaScript for Automation
+(`osascript -l JavaScript`), which every Mac has.
 
 ## License
 
