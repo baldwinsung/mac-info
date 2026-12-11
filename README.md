@@ -74,6 +74,7 @@ mac-info
 | Option | What it does |
 |---|---|
 | `--without-warranty`, `--without-applecare` | leave out the AppleCare / warranty section |
+| `--without-serialnumbers`, `--without-serials` | leave out every serial number (Mac, displays, other devices): the output is safe to paste anywhere |
 | `--no-color` | plain text (also `NO_COLOR=1`, or when piped) |
 | `--debug` | print, on stderr, where each value came from |
 | `--version`, `--help` | |
@@ -83,6 +84,8 @@ With the one-line `curl | bash`, pass options after `bash -s --`:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash -s -- --without-warranty
 ```
+
+Options combine: `mac-info --without-serialnumbers --without-warranty` prints only the hardware summary.
 
 ## Where the data comes from
 

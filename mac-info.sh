@@ -7,31 +7,33 @@
 #
 #   mac-info                       everything
 #   mac-info --without-warranty    no AppleCare / warranty section
+#   mac-info --without-serialnumbers   no serial numbers at all (safe to paste anywhere)
 #   mac-info --no-color            plain text (also NO_COLOR=1, or any pipe)
 #   mac-info --debug               show where each value came from (stderr)
 #
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.5.0
+VERSION=1.6.0
 
-usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
 
-MACINFO_WARRANTY=1 MACINFO_DEBUG=0
+MACINFO_WARRANTY=1 MACINFO_SERIALS=1 MACINFO_DEBUG=0
 COLOR=1; [ -t 1 ] && [ -z "${NO_COLOR:-}" ] || COLOR=0
 for arg in "$@"; do
   case "$arg" in
     --without-warranty|--without-applecare|--no-warranty|--no-applecare) MACINFO_WARRANTY=0 ;;
+    --without-serialnumbers|--without-serial-numbers|--without-serials|--no-serials) MACINFO_SERIALS=0 ;;
     --no-color|--no-colour) COLOR=0 ;;
     --debug) MACINFO_DEBUG=1 ;;
     -v|--version) echo "mac-info $VERSION"; exit 0 ;;
     -h|--help) usage || true
-               echo "Options: --without-warranty (--without-applecare), --no-color, --debug, --version"; exit 0 ;;
+               echo "Options: --without-warranty (--without-applecare), --without-serialnumbers (--without-serials), --no-color, --debug, --version"; exit 0 ;;
     *) echo "mac-info: unknown option $arg (try --help)" >&2; exit 2 ;;
   esac
 done
-export MACINFO_WARRANTY MACINFO_DEBUG MACINFO_COLOR=$COLOR
+export MACINFO_WARRANTY MACINFO_SERIALS MACINFO_DEBUG MACINFO_COLOR=$COLOR
 
 exec /usr/bin/osascript -l JavaScript - <<'JS'
 ObjC.import('Foundation');
@@ -257,7 +259,7 @@ if (env('MACINFO_WARRANTY') !== '0') {
     out.push(head + ' '.repeat(Math.max(2, width - [...vis(head)].length - badge.length)) + paint(badge));
     if (!c) {
       out.push(SUB + dim('Not cached yet: open System Settings › General › About once,'));
-      out.push(SUB + dim('or look up the serial below at https://checkcoverage.apple.com'));
+      out.push(SUB + dim('or look up the serial at https://checkcoverage.apple.com'));
       return;
     }
     const bar = days !== null && days >= 0 && days <= 366 && /limited warranty/i.test(c.label);
@@ -280,14 +282,16 @@ if (env('MACINFO_WARRANTY') !== '0') {
 
 // Serial numbers, always last: copy everything above this block to leave them
 // out. Other devices on the Apple Account (AirPods...) come from macOS's coverage cache.
-const serials = [['Mac', product, hw.serial_number || '']];
-displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
-otherCoverage.forEach(c => serials.push([cap(c.device), c.what, c.serial]));
-const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
-out.push('  ' + label('Serial numbers'));
-serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
-  (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
-if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
+if (env('MACINFO_SERIALS') !== '0') {
+  const serials = [['Mac', product, hw.serial_number || '']];
+  displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
+  otherCoverage.forEach(c => serials.push([cap(c.device), c.what, c.serial]));
+  const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
+  out.push('  ' + label('Serial numbers'));
+  serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
+    (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
+  if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
+} else if (out[out.length - 1] === rule) out.pop();  // no trailing divider
 out.push('');
 out.join('\n');
 JS
