@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.2.0
+VERSION=1.3.0
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -184,7 +184,7 @@ const APPLE_AUDIO = { '0x2002': 'AirPods (1st generation)', '0x200F': 'AirPods (
   '0x200E': 'AirPods Pro', '0x2014': 'AirPods Pro (2nd generation)', '0x2024': 'AirPods Pro (2nd generation, USB-C)',
   '0x200A': 'AirPods Max', '0x201F': 'AirPods Max (USB-C)',
   '0x200B': 'Powerbeats Pro', '0x2012': 'Beats Fit Pro', '0x2017': 'Beats Studio Pro' };
-if (otherCoverage.length && env('MACINFO_WARRANTY') !== '0') {
+if (otherCoverage.length) {
   const bt = [];
   const walkBt = o => {
     if (Array.isArray(o)) return o.forEach(walkBt);
@@ -227,15 +227,22 @@ out.push(...row('Displays', bold(String(displays.length)),
 displays.forEach((d, i) => out.push(IND + accent(String(i + 1)) + '  ' + pad(d.name, nw) + '  ' + dim(d.res)));
 out.push(rule);
 
-// Serial numbers: copy everything above this block to leave them out.
+// Serial numbers: copy everything above this block to leave them out. Other
+// devices on the Apple Account (AirPods...) come from macOS's coverage cache.
+otherCoverage.forEach(c => { c.what = c.model ? c.model + (c.btName && c.btName !== c.model ? ' · ' + c.btName : '')
+                                              : c.btName || 'model unknown (not paired with this Mac)'; });
+const cap = w => w ? w[0].toUpperCase() + w.slice(1) : 'Device';
 const serials = [['Mac', product, hw.serial_number || '']];
 displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
+otherCoverage.forEach(c => serials.push([cap(c.device), c.what, c.serial]));
 const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
 out.push('  ' + label('Serial numbers'));
 serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
   (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
 if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
 
+// AppleCare / warranty: one line per device, this Mac first:
+//   MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
 if (env('MACINFO_WARRANTY') !== '0') {
   out.push(rule, '  ' + label('AppleCare / warranty'));
   const fmt = d => MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
@@ -246,32 +253,22 @@ if (env('MACINFO_WARRANTY') !== '0') {
     return y + ' year' + (y > 1 ? 's' : '') + (m ? ' ' + m + ' month' + (m > 1 ? 's' : '') : ''); };
   // Status from the end date when there is one, else from the label alone.
   const status = c => {
-    const expired = /expired/i.test(c.label);
     if (c.end) {
       const days = Math.ceil((c.end - Date.now()) / 864e5);
       if (days < 0) return red('● Expired') + '  ' + fmt(c.end) + dim('  (' + span(days) + ' ago)');
       if (days <= 60) return yellow('● Expiring soon') + '  ' + fmt(c.end) + dim('  (in ' + span(days) + ')');
       return green('● Active') + '  until ' + fmt(c.end) + dim('  (' + span(days) + ' left)');
     }
-    return expired ? red('● Expired') : c.label ? green('● Active') + dim('  (no end date given)') : dim('unknown');
+    return /expired/i.test(c.label) ? red('● Expired') : c.label ? green('● Active') + dim('  (no end date given)') : dim('unknown');
   };
-  if (myCoverage) {
-    const plan = /expired/i.test(myCoverage.label) ? 'No coverage' : (myCoverage.label || 'Coverage');
-    out.push(...row('This Mac', bold(plan)));
-    out.push(...row('Status', status(myCoverage)));
-  } else {
-    out.push('  ' + dim('No coverage data cached for this Mac yet. Open System Settings › General ›'));
-    out.push('  ' + dim('About once (it fetches Coverage), then run this again, or look up the serial'));
-    out.push('  ' + dim('above at https://checkcoverage.apple.com'));
-  }
-  if (otherCoverage.length) {
-    out.push('  ' + dim('Other devices on this Apple Account (cached by macOS):'));
-    otherCoverage.forEach(c => { c.what = c.model ? c.model + (c.btName && c.btName !== c.model ? ' · ' + c.btName : '')
-                                                  : c.btName || c.device; });
-    const sw = Math.max(...otherCoverage.map(c => c.serial.length)), dw = Math.max(...otherCoverage.map(c => c.what.length));
-    otherCoverage.forEach(c => out.push(IND + serial(pad(c.serial, sw)) + '  ' + pad(c.what, dw) + '  ' +
-      (/expired/i.test(c.label) && !c.end ? red('● Expired') : (c.label && !/expired/i.test(c.label) ? bold(c.label) + '  ' : '') + status(c))));
-  }
+  const plan = c => /expired/i.test(c.label) ? 'No coverage' : (c.label || 'Coverage');
+  const lines = [];
+  if (myCoverage) lines.push([product, plan(myCoverage), status(myCoverage)]);
+  else lines.push([product, 'Not cached yet', dim('open System Settings › General › About once, or checkcoverage.apple.com')]);
+  otherCoverage.forEach(c => lines.push([c.model || c.btName || cap(c.device), plan(c), status(c)]));
+  const n0 = Math.max(...lines.map(l => l[0].length)), n1 = Math.max(...lines.map(l => l[1].length));
+  const sep = dim(' - ');
+  lines.forEach(l => out.push('  ' + bold(pad(l[0], n0)) + sep + pad(l[1], n1) + sep + l[2]));
   out.push('  ' + dim('External displays are not covered here.'));
 }
 out.push('');

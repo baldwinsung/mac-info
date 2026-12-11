@@ -28,17 +28,16 @@ pasting any serials by accident.
              4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
   ─────────────────────────────────────────────────────────────────
   Serial numbers
-  Mac        MacBook Pro (16-inch, M5 Pro)  XXXXXXXXXX
-  Display 2  Thunderbolt Display          C02XXXXXXXXX
-  Display 3  Thunderbolt Display          C02XXXXXXXXX
-  Display 4  Thunderbolt Display          C02XXXXXXXXX
+  Mac         MacBook Pro (16-inch, M5 Pro)  XXXXXXXXXX
+  Display 2   Thunderbolt Display            C02XXXXXXXXX
+  Display 3   Thunderbolt Display            C02XXXXXXXXX
+  Display 4   Thunderbolt Display            C02XXXXXXXXX
+  Headphones  AirPods 4 · My AirPods         XXXXXXXXXX
   The built-in display has no serial of its own.
   ─────────────────────────────────────────────────────────────────
   AppleCare / warranty
-  This Mac   Limited Warranty
-  Status     ● Active  until September 22, 2027  (9 months left)
-  Other devices on this Apple Account (cached by macOS):
-             XXXXXXXXXX  AirPods Pro (2nd generation) · My AirPods Pro  ● Expired
+  MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
+  AirPods 4                     - No coverage      - ● Expired
   External displays are not covered here.
 ```
 
@@ -87,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
 | macOS | `sw_vers`; the name from a built-in table, or Setup Assistant's license file for newer releases |
 | Displays | `system_profiler SPDisplaysDataType` |
 | Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown instead, marked `EDID` |
-| AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one file per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/<serial>.json` (plan, e.g. Limited Warranty or AppleCare+, and the expiry date). This Mac is the file named after its serial; the others (AirPods, iPhone…) are listed below it, with their model when they have paired with this Mac over Bluetooth and report the same serial (`system_profiler SPBluetoothDataType`; Apple product ID → model, else the device's Bluetooth name). No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
+| AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one file per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/<serial>.json` (plan, e.g. Limited Warranty or AppleCare+, and the expiry date). This Mac is the file named after its serial; the others (AirPods, iPhone…) get a line too, and their serials join the Serial numbers block, with their model when they have paired with this Mac over Bluetooth and report the same serial (`system_profiler SPBluetoothDataType`; Apple product ID → model, else the device's Bluetooth name). No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
 
 ```mermaid
 flowchart LR
