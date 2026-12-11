@@ -17,7 +17,7 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.6.0
+VERSION=1.6.1
 
 usage() { sed -n '2,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -99,9 +99,14 @@ product = product || kind;
 
 // Chip
 let chip = hw.chip_type || [hw.cpu_type, hw.current_processor_speed].filter(Boolean).join(' ') || 'unknown';
-const cores = /proc (\d+):(\d+):(\d+)/.exec(hw.number_processors || '');
+// number_processors is "proc <total>:<perf>:<eff>" (M5 Pro: "proc 18:6:12"), but some
+// Macs put an extra 0 group first (M4 mini: 10 cores showed as "0P + 4E"): drop zero
+// groups, then the last two are performance + efficiency.
+const procNums = ((hw.number_processors || '').match(/\d+/g) || []).map(Number);
+const groups = procNums.slice(1).filter(n => n > 0);
+const cores = procNums.length ? [null, procNums[0], ...(groups.length >= 2 ? groups.slice(-2) : [])] : null;
 const gpuCores = (gpus.find(g => g.sppci_cores) || {}).sppci_cores;
-const chipDetail = [cores ? cores[1] + '-core CPU (' + cores[2] + 'P + ' + cores[3] + 'E)' : '',
+const chipDetail = [cores ? cores[1] + '-core CPU' + (cores.length === 4 ? ' (' + cores[2] + 'P + ' + cores[3] + 'E)' : '') : '',
                     gpuCores ? gpuCores + '-core GPU' : ''].filter(Boolean).join(' · ');
 
 // Storage: the startup disk's APFS container
@@ -142,7 +147,9 @@ gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
   const edid = String(d['_spdisplays_display-serial-number'] || '').trim();
   const xdr = /xdr/i.test(JSON.stringify(d));
   displays.push({
-    name: builtin ? 'Built-in ' + (xdr ? 'Liquid Retina XDR' : 'Retina') + ' display' : (d._name || 'Unknown display'),
+    // _name is the monitor's own name; "spdisplays_display" means it didn't report one.
+    name: builtin ? 'Built-in ' + (xdr ? 'Liquid Retina XDR' : 'Retina') + ' display'
+                  : (d._name && !/^spdisplays_/.test(d._name) ? d._name : 'External display'),
     builtin, res: res(d),
     serial: builtin ? '' : (appleSerial(d, edid) || (edid ? 'EDID ' + edid : '')),
   });
