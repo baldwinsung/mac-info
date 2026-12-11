@@ -1,0 +1,110 @@
+# mac-info
+
+**About This Mac, in the terminal.** One read-only script that shows the model,
+chip, memory, storage, macOS version, every connected display, the serial numbers
+of the Mac and its external displays, and the AppleCare / warranty status.
+
+The serial numbers come in a block of their own **after** the hardware summary,
+so you can copy the hardware lines into a ticket, a chat or an inventory without
+pasting any serials by accident.
+
+```
+    my-mac  MacBook Pro (16-inch, 2026)
+  ─────────────────────────────────────────────────────────────────
+  Model      MacBook Pro (16-inch, 2026)
+             Model identifier Mac17,8
+  Chip       Apple M5 Pro
+             18-core CPU (6P + 12E) · 20-core GPU
+  Memory     24 GB
+  Storage    995 GB
+             918 GB available
+  macOS      macOS Golden Gate 27.2.1
+             Build 26B131
+  Displays   4
+             1 built-in + 3 external
+             1  Built-in Liquid Retina XDR display  1728 × 1117 @ 120 Hz
+             2  Thunderbolt Display                 2560 × 1440 @ 60 Hz
+             3  Thunderbolt Display                 2560 × 1440 @ 60 Hz
+             4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
+  ─────────────────────────────────────────────────────────────────
+  Serial numbers
+  Mac        MacBook Pro (16-inch, 2026)  XXXXXXXXXX
+  Display 2  Thunderbolt Display          C02XXXXXXXXX
+  Display 3  Thunderbolt Display          C02XXXXXXXXX
+  Display 4  Thunderbolt Display          C02XXXXXXXXX
+  The built-in display has no serial of its own.
+  ─────────────────────────────────────────────────────────────────
+  AppleCare / warranty  (this Mac)
+  Coverage   AppleCare+ for Mac
+  Status     ● Active  until 2028-01-15  (13 months left)
+  Displays and other accessories are not covered here.
+```
+
+In a terminal it is in colour; piped or with `--no-color` it is plain text.
+
+## Run it
+
+Once, without installing:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash
+```
+
+Install as `~/bin/mac-info`:
+
+```sh
+mkdir -p ~/bin
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh -o ~/bin/mac-info
+chmod +x ~/bin/mac-info
+mac-info
+```
+
+(Add `~/bin` to your `PATH` if it isn't already, or run `~/bin/mac-info`.)
+
+## Options
+
+| Option | What it does |
+|---|---|
+| `--without-warranty`, `--without-applecare` | leave out the AppleCare / warranty section |
+| `--no-color` | plain text (also `NO_COLOR=1`, or when piped) |
+| `--debug` | print, on stderr, where each value came from |
+| `--version`, `--help` | |
+
+With the one-line `curl | bash`, pass options after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.sh | bash -s -- --without-warranty
+```
+
+## Where the data comes from
+
+| Line | Source |
+|---|---|
+| Model, chip, memory, Mac serial | `system_profiler SPHardwareDataType`; marketing name from the device tree, the About This Mac cache, or Apple's model table |
+| Storage | `diskutil info /` (the startup disk's APFS container) |
+| macOS | `sw_vers`; the name from a built-in table, or Setup Assistant's license file for newer releases |
+| Displays | `system_profiler SPDisplaysDataType` |
+| Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown instead, marked `EDID` |
+| AppleCare / warranty | the coverage macOS caches in `~/Library/Application Support/com.apple.NewDeviceOutreach` when you open **System Settings › General › About**. No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
+
+```mermaid
+flowchart LR
+  SP[system_profiler] --> M[mac-info]
+  IO[ioreg] --> M
+  DU[diskutil] --> M
+  SW[sw_vers] --> M
+  NDO[NewDeviceOutreach cache] --> M
+  M --> H[hardware summary]
+  M --> S[serial numbers]
+  M --> W[AppleCare / warranty]
+```
+
+## Requirements
+
+macOS 12 or later, Apple Silicon or Intel. Nothing to install: it is a bash
+wrapper around JavaScript for Automation (`osascript -l JavaScript`), so it needs
+no Python, no jq, no Homebrew and no `sudo`. It reads only; it changes nothing.
+
+## License
+
+MIT

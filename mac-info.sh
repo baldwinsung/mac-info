@@ -1,0 +1,226 @@
+#!/bin/bash
+# mac-info -- "About This Mac" in the terminal.
+#
+# Model, chip, memory, storage, macOS, every display, then the serial numbers in
+# a block of their own (so the hardware lines copy without them), then the
+# AppleCare / warranty status macOS has cached for this Mac. Read-only.
+#
+#   mac-info                       everything
+#   mac-info --without-warranty    no AppleCare / warranty section
+#   mac-info --no-color            plain text (also NO_COLOR=1, or any pipe)
+#   mac-info --debug               show where each value came from (stderr)
+#
+# Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
+# for Automation (osascript) to read it. No python, no jq, no sudo.
+# https://github.com/baldwinsung/mac-info  (MIT)
+VERSION=1.0.0
+
+usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+[ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
+
+MACINFO_WARRANTY=1 MACINFO_DEBUG=0
+COLOR=1; [ -t 1 ] && [ -z "${NO_COLOR:-}" ] || COLOR=0
+for arg in "$@"; do
+  case "$arg" in
+    --without-warranty|--without-applecare|--no-warranty|--no-applecare) MACINFO_WARRANTY=0 ;;
+    --no-color|--no-colour) COLOR=0 ;;
+    --debug) MACINFO_DEBUG=1 ;;
+    -v|--version) echo "mac-info $VERSION"; exit 0 ;;
+    -h|--help) usage || true
+               echo "Options: --without-warranty (--without-applecare), --no-color, --debug, --version"; exit 0 ;;
+    *) echo "mac-info: unknown option $arg (try --help)" >&2; exit 2 ;;
+  esac
+done
+export MACINFO_WARRANTY MACINFO_DEBUG MACINFO_COLOR=$COLOR
+
+exec /usr/bin/osascript -l JavaScript - <<'JS'
+ObjC.import('Foundation');
+const app = Application.currentApplication();
+app.includeStandardAdditions = true;
+const sh = c => { try { return app.doShellScript(c).replace(/\r/g, '\n').trim(); } catch (e) { return ''; } };
+const env = k => { const v = $.NSProcessInfo.processInfo.environment.objectForKey(k); return v.isNil() ? '' : v.js; };
+const DEBUG = env('MACINFO_DEBUG') === '1';
+const dbg = (what, v) => { if (DEBUG) console.log('[debug] ' + what + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))); };
+const prof = t => {
+  try { return JSON.parse(sh('/usr/sbin/system_profiler -json ' + t + ' 2>/dev/null'))[t] || []; }
+  catch (e) { return []; }
+};
+
+// --- style ------------------------------------------------------------------
+const C = env('MACINFO_COLOR') === '1';
+const sgr = code => s => C ? '\x1b[' + code + 'm' + s + '\x1b[0m' : s;
+const bold = sgr('1'), dim = sgr('2'), label = sgr('1;36'), accent = sgr('1;35'), serial = sgr('33'),
+      green = sgr('1;32'), yellow = sgr('1;33'), red = sgr('1;31');
+const vis = s => s.replace(/\x1b\[[0-9;]*m/g, '');
+const pad = (s, n) => s + ' '.repeat(Math.max(0, n - [...vis(s)].length));
+
+// --- data -------------------------------------------------------------------
+const hw = prof('SPHardwareDataType')[0] || {};
+const gpus = prof('SPDisplaysDataType');
+const kind = hw.machine_name || 'Mac';
+dbg('SPHardwareDataType keys', Object.keys(hw));
+
+// Marketing name ("MacBook Pro (16-inch, 2026)"), first source that has it:
+// device tree (Apple Silicon), the name cache About This Mac keeps, then the
+// ServerInformation model table. Falls back to machine_name ("MacBook Pro").
+const productSources = [
+  ['ioreg product-name (plist)', () => sh("/usr/sbin/ioreg -ar -k product-name | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
+  ['ioreg product-name (text)', () => {
+    const m = /"product-name" = <("?)([^>"]*)"?>/.exec(sh('/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice'));
+    if (!m) return '';
+    return m[1] ? m[2] : (m[2].match(/../g) || []).map(h => String.fromCharCode(parseInt(h, 16))).join('');
+  }],
+  ['About This Mac cache', () => { const m = /= "([^"]+)"/.exec(sh('defaults read com.apple.SystemProfiler "CPU Names" 2>/dev/null')); return m ? m[1] : ''; }],
+  ['SIMachineAttributes', () => !hw.machine_model ? '' : sh(
+    "f=$(find /System/Library/PrivateFrameworks/ServerInformation.framework -name SIMachineAttributes.plist -path '*en.lproj*' 2>/dev/null | head -1); " +
+    "[ -n \"$f\" ] && /usr/libexec/PlistBuddy -c 'print :" + hw.machine_model + ":_LOCALIZABLE_:marketingModel' \"$f\" 2>/dev/null")],
+];
+let product = '';
+for (const [name, f] of productSources) {
+  const v = f().replace(/[\x00-\x1f]/g, '').trim();
+  dbg('model name from ' + name, v || '(none)');
+  if (v && !product) { product = v; if (!DEBUG) break; }
+}
+product = product || kind;
+
+// Chip
+let chip = hw.chip_type || [hw.cpu_type, hw.current_processor_speed].filter(Boolean).join(' ') || 'unknown';
+const cores = /proc (\d+):(\d+):(\d+)/.exec(hw.number_processors || '');
+const gpuCores = (gpus.find(g => g.sppci_cores) || {}).sppci_cores;
+const chipDetail = [cores ? cores[1] + '-core CPU (' + cores[2] + 'P + ' + cores[3] + 'E)' : '',
+                    gpuCores ? gpuCores + '-core GPU' : ''].filter(Boolean).join(' · ');
+
+// Storage: the startup disk's APFS container
+const dk = k => sh("diskutil info -plist / | plutil -extract " + k + " raw - 2>/dev/null");
+const gb = b => { const n = Number(b) / 1e9; return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + ' TB' : Math.round(n) + ' GB'; };
+const total = dk('APFSContainerSize') || dk('TotalSize'), free = dk('APFSContainerFree') || dk('FreeSpace');
+
+// macOS name: known versions, else Setup Assistant's license file (new releases).
+const ver = sh('/usr/bin/sw_vers -productVersion'), build = sh('/usr/bin/sw_vers -buildVersion');
+let osName = {'27': 'Golden Gate', '26': 'Tahoe', '15': 'Sequoia', '14': 'Sonoma', '13': 'Ventura',
+              '12': 'Monterey', '11': 'Big Sur'}[ver.split('.')[0]] || '';
+if (!osName) osName = sh("find '/System/Library/CoreServices/Setup Assistant.app/Contents/Resources' -name 'OSXSoftwareLicense.rtf' 2>/dev/null" +
+  " | head -1 | tr '\\n' '\\0' | xargs -0 grep -hoE 'AGREEMENT FOR macOS [A-Z][a-z]+( [A-Z][a-z]+)?' 2>/dev/null | head -1 | sed 's/.*macOS //'");
+dbg('macOS', [ver, build, osName]);
+
+// Displays. system_profiler only has the EDID serial (hex, e.g. 172c10cf); Apple's
+// own serial (e.g. C02XXXXXXXXX) is in ioreg's DisplayAttributes > ProductAttributes,
+// matched by that same EDID serial in decimal.
+const attrs = [];
+sh("/usr/sbin/ioreg -lw0 | grep -o '\"ProductAttributes\" *= *{[^}]*}'").split('\n').forEach(l => {
+  const get = k => { const m = new RegExp('"' + k + '" *= *"?([^",}]*)"?').exec(l); return m ? m[1].trim() : ''; };
+  const a = { sn: get('SerialNumber'), alnum: get('AlphanumericSerialNumber'), name: get('ProductName') };
+  if ((a.sn || a.alnum) && !attrs.some(b => b.sn === a.sn && b.alnum === a.alnum)) attrs.push(a);
+});
+dbg('ioreg ProductAttributes', attrs);
+const used = new Set();
+const appleSerial = (d, edid) => {
+  let i = edid ? attrs.findIndex((a, j) => !used.has(j) && a.sn && Number(a.sn) === parseInt(edid, 16)) : -1;
+  if (i < 0) i = attrs.findIndex((a, j) => !used.has(j) && a.alnum && a.name && a.name === d._name);
+  if (i < 0) return '';
+  used.add(i); return attrs[i].alnum;
+};
+const res = d => (d._spdisplays_resolution || d._spdisplays_pixels || '')
+  .replace(/ x /, ' × ').replace(/(\d+)\.00 ?Hz/, '$1 Hz').replace(/\s+/g, ' ').trim();
+const displays = [];
+gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
+  const builtin = d.spdisplays_connection_type === 'spdisplays_internal' || d._name === 'Color LCD';
+  const edid = String(d['_spdisplays_display-serial-number'] || '').trim();
+  const xdr = /xdr/i.test(JSON.stringify(d));
+  displays.push({
+    name: builtin ? 'Built-in ' + (xdr ? 'Liquid Retina XDR' : 'Retina') + ' display' : (d._name || 'Unknown display'),
+    builtin, res: res(d),
+    serial: builtin ? '' : (appleSerial(d, edid) || (edid ? 'EDID ' + edid : '')),
+  });
+}));
+displays.sort((a, b) => b.builtin - a.builtin);
+const nBuiltin = displays.filter(d => d.builtin).length, nExt = displays.length - nBuiltin;
+
+// AppleCare / warranty: what System Settings > General > About > Coverage cached
+// in ~/Library/Application Support/com.apple.NewDeviceOutreach. No network call.
+const warranty = (() => {
+  const dir = env('HOME') + '/Library/Application Support/com.apple.NewDeviceOutreach';
+  const names = ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(dir, null)) || [];
+  const leaves = [];
+  const walk = (o, path, file) => {
+    if (o instanceof Date || o === null || typeof o !== 'object') { leaves.push({ key: path, v: o, file }); return; }
+    Object.keys(o).forEach(k => walk(o[k], path ? path + '.' + k : k, file));
+  };
+  names.forEach(n => {
+    const p = dir + '/' + n;
+    let o = $.NSDictionary.dictionaryWithContentsOfFile(p);
+    if (o.isNil()) o = $.NSArray.arrayWithContentsOfFile(p);
+    if (!o.isNil()) walk(ObjC.deepUnwrap(o), '', n);
+  });
+  dbg('warranty files', names);
+  dbg('warranty keys', leaves.map(l => l.file + ': ' + l.key + ' = ' + (l.v instanceof Date ? l.v.toISOString() : String(l.v).slice(0, 80))));
+  const toDate = v => {
+    if (v instanceof Date) return v;
+    if (typeof v === 'number') return v > 1e12 ? new Date(v) : v > 1e9 ? new Date(v * 1000) : null;
+    if (typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v)) { const d = new Date(v); return isNaN(d) ? null : d; }
+    return null;
+  };
+  const ends = leaves.filter(l => /(end|expir)/i.test(l.key.split('.').pop())).map(l => toDate(l.v)).filter(Boolean);
+  const texts = leaves.filter(l => typeof l.v === 'string' && /[a-z]/i.test(l.v) && l.v.length < 80);
+  const named = texts.find(l => /applecare/i.test(l.v)) ||
+                texts.find(l => /(coverage|warranty|agreement|plan).*(desc|name|label|title|type)/i.test(l.key)) ||
+                texts.find(l => /warranty/i.test(l.v));
+  return { found: names.length > 0, end: ends.length ? new Date(Math.max(...ends)) : null,
+           name: named ? named.v : '', applecare: leaves.some(l => /applecare/i.test(String(l.v)) || /applecare/i.test(l.key)) };
+})();
+
+// --- output -----------------------------------------------------------------
+const host = sh('/usr/sbin/scutil --get LocalHostName') || sh('hostname -s');
+const L = 11, IND = ' '.repeat(2 + L);
+const row = (k, v, sub) => { const r = ['  ' + label(pad(k, L)) + v]; if (sub) r.push(IND + dim(sub)); return r; };
+const nw = Math.max(0, ...displays.map(d => d.name.length));
+const width = Math.max(48, 2 + L + 3 + nw + 2 + Math.max(0, ...displays.map(d => d.res.length)));
+const rule = '  ' + dim('─'.repeat(width - 2));
+
+const out = ['', '  ' + accent('') + '  ' + bold(host) + '  ' + dim(product), rule];
+out.push(...row('Model', bold(product), hw.machine_model ? 'Model identifier ' + hw.machine_model : ''));
+out.push(...row('Chip', bold(chip), chipDetail));
+out.push(...row('Memory', bold(hw.physical_memory || 'unknown')));
+if (total) out.push(...row('Storage', bold(gb(total)), free ? gb(free) + ' available' : ''));
+out.push(...row('macOS', bold(['macOS', osName, ver].filter(Boolean).join(' ')), build ? 'Build ' + build : ''));
+out.push(...row('Displays', bold(String(displays.length)),
+  nBuiltin && nExt ? nBuiltin + ' built-in + ' + nExt + ' external' : nExt ? nExt + ' external' : ''));
+displays.forEach((d, i) => out.push(IND + accent(String(i + 1)) + '  ' + pad(d.name, nw) + '  ' + dim(d.res)));
+out.push(rule);
+
+// Serial numbers: copy everything above this block to leave them out.
+const serials = [['Mac', product, hw.serial_number || '']];
+displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
+const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
+out.push('  ' + label('Serial numbers'));
+serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
+  (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
+if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
+
+if (env('MACINFO_WARRANTY') !== '0') {
+  out.push(rule, '  ' + label('AppleCare / warranty') + dim('  (this Mac)'));
+  const ymd = d => d.toISOString().slice(0, 10);
+  const span = days => { const a = Math.abs(days);
+    if (a < 60) return a + ' day' + (a === 1 ? '' : 's');
+    if (a < 730) return Math.round(a / 30.44) + ' months';
+    const y = Math.floor(a / 365.25), m = Math.round((a - y * 365.25) / 30.44);
+    return y + ' year' + (y > 1 ? 's' : '') + (m ? ' ' + m + ' month' + (m > 1 ? 's' : '') : ''); };
+  if (warranty.end) {
+    const days = Math.round((warranty.end - Date.now()) / 864e5);
+    const plan = warranty.name || (warranty.applecare ? 'AppleCare' : 'Coverage');
+    out.push(...row('Coverage', bold(plan)));
+    out.push(...row('Status',
+      days < 0  ? red('● Expired') + '  ' + ymd(warranty.end) + dim('  (' + span(days) + ' ago)') :
+      days <= 60 ? yellow('● Expiring soon') + '  ' + ymd(warranty.end) + dim('  (in ' + span(days) + ')') :
+                   green('● Active') + '  until ' + ymd(warranty.end) + dim('  (' + span(days) + ' left)')));
+  } else {
+    out.push('  ' + dim(warranty.found ? 'macOS has coverage data cached but no end date in it.'
+                                       : 'No coverage data cached on this Mac yet.'));
+    out.push('  ' + dim('Open System Settings › General › About (Coverage) once, then run this again,'));
+    out.push('  ' + dim('or look up the serial above at https://checkcoverage.apple.com'));
+  }
+  out.push('  ' + dim('Displays and other accessories are not covered here.'));
+}
+out.push('');
+out.join('\n');
+JS
