@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>About This Mac, in your terminal.</b><br>
-  Model, chip, memory, storage, macOS, every display, AppleCare status, and every serial number, in one command.
+  Model, chip, memory, storage, macOS, every display, AppleCare status, network interfaces, and every serial number, in one command.
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="screenshots/mac-info.png" width="640" alt="mac-info output: hardware summary, AppleCare / warranty, serial numbers">
+  <img src="screenshots/mac-info.png" width="640" alt="mac-info output: hardware summary, AppleCare / warranty, network, serial numbers">
 </p>
 
 ```sh
@@ -32,6 +32,8 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
   real Apple serial of each external display (e.g. `C02…`), not just the EDID number.
 - **🛡️ AppleCare at a glance.** Your Mac's plan, end date and a countdown bar, with green / yellow /
   red status, plus your other covered devices (AirPods and more) on the same Apple Account.
+- **🌐 Network at a glance.** Each port (Ethernet, Wi-Fi…) with its device, IP address and
+  hardware MAC address, the default route, and a note when Wi-Fi uses a private address.
 - **🪶 Nothing to install.** One bash file. No Python, no jq, no Homebrew, no `sudo`. It only reads.
 - **🔒 No network calls.** Everything comes from the Mac itself.
 
@@ -50,9 +52,10 @@ Add `~/bin` to your `PATH` if it isn't already, or run `~/bin/mac-info`.
 
 | Option | What it does |
 |---|---|
-| *(none)* | everything: hardware, AppleCare / warranty, serial numbers |
+| *(none)* | everything: hardware, AppleCare / warranty, network, serial numbers |
 | `--without-warranty`, `--without-applecare` | leave out the AppleCare / warranty section |
-| `--without-serialnumbers`, `--without-serials` | leave out every serial number (Mac, displays, other devices): safe to paste anywhere |
+| `--without-serialnumbers`, `--without-serials` | leave out every serial number (Mac, displays, other devices) and the MAC addresses: safe to paste anywhere |
+| `--without-network` | leave out the Network section (interfaces, IP and MAC addresses) |
 | `--no-color` | plain text (also `NO_COLOR=1`, or when piped) |
 | `--debug` | print, on stderr, where each value came from |
 | `--version`, `--help` | |
@@ -70,6 +73,7 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
 |---|---|
 | **Hardware** | model name and identifier · chip with CPU (performance + efficiency) and GPU cores · memory · storage and free space · macOS name, version and build · every display with resolution |
 | **AppleCare / warranty** | one card per device: plan (Limited Warranty, AppleCare+…), `ACTIVE` / `ENDING SOON` / `EXPIRED`, end date; a 12-month bar for Apple's one-year Limited Warranty; a nudge to add AppleCare+ in the last 60 days |
+| **Network** | one row per network port: connected or not, device (`en0`), IPv4 (plus IPv6 and extra addresses below it), hardware MAC address, which one has the default route, and the private Wi-Fi address when one is in use. Inactive Thunderbolt ports and bridges are hidden |
 | **Serial numbers** | the Mac, each external display, and your other covered devices (AirPods…), always last |
 
 Status words are written out, not only coloured, so plain-text copies still make sense.
@@ -84,6 +88,7 @@ Status words are written out, not only coloured, so plain-text copies still make
 | Displays | `system_profiler SPDisplaysDataType` |
 | Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown, marked `EDID` |
 | AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one JSON per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/` |
+| Network | `networksetup -listallhardwareports` (ports and hardware MACs), `ifconfig` (state and addresses), `route -n get default` |
 | Other devices' models | `system_profiler SPBluetoothDataType`, when the device has paired with this Mac and reports the same serial (Apple product ID → model, else its Bluetooth name) |
 
 ```mermaid
@@ -95,7 +100,9 @@ flowchart LR
   NDO[coverage cache] --> M
   BT[Bluetooth] --> M
   M --> H[Hardware]
+  NS[networksetup / ifconfig] --> M
   M --> W[AppleCare / warranty]
+  M --> N[Network]
   M --> S[Serial numbers]
 ```
 
@@ -131,8 +138,9 @@ and coverage only.
 - **Undocumented sources.** Some values come from macOS internals Apple does not document
   (registry keys, cache files). A macOS update can change or remove them, and a line may then show
   `unknown` or go missing.
-- **Serial numbers are sensitive.** Treat the Serial numbers block like any other identifier
-  before you share it, or use `--without-serialnumbers`.
+- **Serial numbers and addresses are sensitive.** Treat serial numbers, MAC addresses and IP
+  addresses like any other identifier before you share them, or use `--without-serialnumbers`
+  (drops serials and MACs) and `--without-network`.
 - **Not affiliated with Apple.** Apple, Mac, macOS, AppleCare, AirPods and Thunderbolt Display are
   trademarks of Apple Inc. This project is not made, endorsed or supported by Apple.
 
