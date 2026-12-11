@@ -14,6 +14,9 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
+# Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
+# use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
+# at checkcoverage.apple.com. Not affiliated with Apple.
 VERSION=1.6.0
 
 usage() { sed -n '2,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }

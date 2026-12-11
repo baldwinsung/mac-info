@@ -12,6 +12,7 @@
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-brightgreen">
   <img alt="Read-only" src="https://img.shields.io/badge/read--only-no%20sudo-blue">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-yellow">
+  <a href="https://claude.com/claude-code"><img alt="Built with Claude Code" src="https://img.shields.io/badge/built%20with-Claude%20Code-D97757?logo=claude&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -113,6 +114,28 @@ and coverage only.
 **Something looks wrong.** Run `mac-info --debug` and open an issue with the `[debug]` lines
 (remove any serials you don't want to share).
 
+## Disclaimer
+
+> [!WARNING]
+> **Use at your own risk.** mac-info is provided **as is**, without warranty of any kind (see
+> [LICENSE](LICENSE)). It only reads information and changes nothing on your Mac, but you run it
+> at your own risk.
+
+- **Created with AI.** This script and its README were written by [Claude](https://claude.com/claude-code)
+  (Anthropic's AI) in Claude Code, directed and tested by a person. Read the script before you
+  run it: it is one short file.
+- **Warranty information is not authoritative.** The AppleCare / warranty section shows what macOS
+  last cached; it can be out of date or incomplete. For decisions that matter (repairs, claims,
+  buying AppleCare+), confirm with Apple at [checkcoverage.apple.com](https://checkcoverage.apple.com)
+  or Apple Support.
+- **Undocumented sources.** Some values come from macOS internals Apple does not document
+  (registry keys, cache files). A macOS update can change or remove them, and a line may then show
+  `unknown` or go missing.
+- **Serial numbers are sensitive.** Treat the Serial numbers block like any other identifier
+  before you share it, or use `--without-serialnumbers`.
+- **Not affiliated with Apple.** Apple, Mac, macOS, AppleCare, AirPods and Thunderbolt Display are
+  trademarks of Apple Inc. This project is not made, endorsed or supported by Apple.
+
 ## Requirements
 
 macOS 12 or later, Apple Silicon or Intel. It is a bash wrapper around JavaScript for Automation
@@ -120,4 +143,4 @@ macOS 12 or later, Apple Silicon or Intel. It is a bash wrapper around JavaScrip
 
 ## License
 
-MIT
+[MIT](LICENSE). Created with [Claude Code](https://claude.com/claude-code).
