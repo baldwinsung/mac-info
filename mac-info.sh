@@ -17,7 +17,7 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.6.1
+VERSION=1.6.2
 
 usage() { sed -n '2,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -142,7 +142,17 @@ const appleSerial = (d, edid) => {
 const res = d => (d._spdisplays_resolution || d._spdisplays_pixels || '')
   .replace(/ x /, ' × ').replace(/(\d+)\.00 ?Hz/, '$1 Hz').replace(/\s+/g, ' ').trim();
 const displays = [];
+// Virtual displays (Apple Remote Desktop / Screen Sharing, DisplayLink-style
+// dummies) are skipped: anything marked virtual, or a display with no monitor
+// name, no EDID serial and no vendor id, which no real monitor lacks.
+let skippedVirtual = 0;
 gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
+  dbg('display', d);
+  const unnamed = !d._name || /^spdisplays_/.test(d._name);
+  const virtual = /virtual/i.test(JSON.stringify(d)) ||
+    (unnamed && !d['_spdisplays_display-serial-number'] && !d['_spdisplays_display-vendor-id'] &&
+     d.spdisplays_connection_type !== 'spdisplays_internal');
+  if (virtual) { skippedVirtual++; return; }
   const builtin = d.spdisplays_connection_type === 'spdisplays_internal' || d._name === 'Color LCD';
   const edid = String(d['_spdisplays_display-serial-number'] || '').trim();
   const xdr = /xdr/i.test(JSON.stringify(d));
@@ -156,6 +166,7 @@ gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
 }));
 displays.sort((a, b) => b.builtin - a.builtin);
 const nBuiltin = displays.filter(d => d.builtin).length, nExt = displays.length - nBuiltin;
+dbg('virtual displays skipped', String(skippedVirtual));
 
 // AppleCare / warranty: what System Settings > General > About > Coverage cached,
 // one JSON per device on the Apple Account, in ~/Library/Application Support/
@@ -234,7 +245,7 @@ out.push(...row('Chip', bold(chip), chipDetail));
 out.push(...row('Memory', bold(hw.physical_memory || 'unknown')));
 if (total) out.push(...row('Storage', bold(gb(total)), free ? gb(free) + ' available' : ''));
 out.push(...row('macOS', bold(['macOS', osName, ver].filter(Boolean).join(' ')), build ? 'Build ' + build : ''));
-out.push(...row('Displays', bold(String(displays.length)),
+out.push(...row('Displays', bold(displays.length ? String(displays.length) : 'None'),
   nBuiltin && nExt ? nBuiltin + ' built-in + ' + nExt + ' external' : nExt ? nExt + ' external' : ''));
 displays.forEach((d, i) => out.push(IND + accent(String(i + 1)) + '  ' + pad(d.name, nw) + '  ' + dim(d.res)));
 out.push(rule);
