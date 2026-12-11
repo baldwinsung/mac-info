@@ -18,7 +18,7 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.7.1
+VERSION=1.7.2
 
 usage() { sed -n '2,15p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -151,9 +151,14 @@ let skippedVirtual = 0;
 gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
   dbg('display', d);
   const unnamed = !d._name || /^spdisplays_/.test(d._name);
+  // Apple Remote Desktop's virtual display (mini2024, macOS 27): product id 76697274
+  // ("virt" in hex), vendor id 756e6b6e ("unkn"), manufacture week and year 0.
+  const hexText = h => (String(h || '').match(/../g) || []).map(x => String.fromCharCode(parseInt(x, 16))).join('');
   const virtual = /virtual/i.test(JSON.stringify(d)) ||
-    (unnamed && !d['_spdisplays_display-serial-number'] && !d['_spdisplays_display-vendor-id'] &&
-     d.spdisplays_connection_type !== 'spdisplays_internal');
+    hexText(d['_spdisplays_display-product-id']) === 'virt' ||
+    hexText(d['_spdisplays_display-vendor-id']) === 'unkn' ||
+    (unnamed && d.spdisplays_connection_type !== 'spdisplays_internal' && !d['_spdisplays_display-serial-number'] &&
+     (!d['_spdisplays_display-vendor-id'] || (d['_spdisplays_display-year'] === '0' && d['_spdisplays_display-week'] === '0')));
   if (virtual) { skippedVirtual++; return; }
   const builtin = d.spdisplays_connection_type === 'spdisplays_internal' || d._name === 'Color LCD';
   const edid = String(d['_spdisplays_display-serial-number'] || '').trim();
