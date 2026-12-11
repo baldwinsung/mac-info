@@ -7,7 +7,8 @@
 #
 #   mac-info                       everything
 #   mac-info --without-warranty    no AppleCare / warranty section
-#   mac-info --without-serialnumbers   no serial numbers at all (safe to paste anywhere)
+#   mac-info --without-serialnumbers   no serial numbers or MAC addresses (safe to paste anywhere)
+#   mac-info --without-network     no Network section (interfaces, IPs, MACs)
 #   mac-info --no-color            plain text (also NO_COLOR=1, or any pipe)
 #   mac-info --debug               show where each value came from (stderr)
 #
@@ -17,26 +18,27 @@
 # Written by Claude (Anthropic) in Claude Code. Provided as is, without warranty:
 # use at your own risk. Warranty data is macOS's cache, not Apple's word: confirm
 # at checkcoverage.apple.com. Not affiliated with Apple.
-VERSION=1.6.2
+VERSION=1.7.0
 
-usage() { sed -n '2,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,15p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
 
-MACINFO_WARRANTY=1 MACINFO_SERIALS=1 MACINFO_DEBUG=0
+MACINFO_WARRANTY=1 MACINFO_SERIALS=1 MACINFO_NETWORK=1 MACINFO_DEBUG=0
 COLOR=1; [ -t 1 ] && [ -z "${NO_COLOR:-}" ] || COLOR=0
 for arg in "$@"; do
   case "$arg" in
     --without-warranty|--without-applecare|--no-warranty|--no-applecare) MACINFO_WARRANTY=0 ;;
     --without-serialnumbers|--without-serial-numbers|--without-serials|--no-serials) MACINFO_SERIALS=0 ;;
+    --without-network|--no-network) MACINFO_NETWORK=0 ;;
     --no-color|--no-colour) COLOR=0 ;;
     --debug) MACINFO_DEBUG=1 ;;
     -v|--version) echo "mac-info $VERSION"; exit 0 ;;
     -h|--help) usage || true
-               echo "Options: --without-warranty (--without-applecare), --without-serialnumbers (--without-serials), --no-color, --debug, --version"; exit 0 ;;
+               echo "Options: --without-warranty (--without-applecare), --without-serialnumbers (--without-serials), --without-network, --no-color, --debug, --version"; exit 0 ;;
     *) echo "mac-info: unknown option $arg (try --help)" >&2; exit 2 ;;
   esac
 done
-export MACINFO_WARRANTY MACINFO_SERIALS MACINFO_DEBUG MACINFO_COLOR=$COLOR
+export MACINFO_WARRANTY MACINFO_SERIALS MACINFO_NETWORK MACINFO_DEBUG MACINFO_COLOR=$COLOR
 
 exec /usr/bin/osascript -l JavaScript - <<'JS'
 ObjC.import('Foundation');
@@ -299,6 +301,53 @@ if (env('MACINFO_WARRANTY') !== '0') {
   otherCoverage.forEach(c => device(c.model || c.btName || cap(c.device), c));
   out.push('  ' + dim('External displays are not covered here.'));
   out.push(rule);
+}
+
+// Network: one row per hardware port (networksetup), live state from ifconfig.
+//   ● Wi-Fi   en1  10.10.20.88   c0:c7:db:12:fd:9c   default
+// Inactive Thunderbolt ports and bridges are hidden. MACs are the hardware
+// addresses; a Wi-Fi "private address" in use is noted. --without-serialnumbers
+// leaves the MACs out too (they identify the hardware). No network calls.
+if (env('MACINFO_NETWORK') !== '0') {
+  const ports = [];
+  let cur = null;
+  sh('/usr/sbin/networksetup -listallhardwareports 2>/dev/null').split('\n').forEach(l => {
+    let m;
+    if ((m = /^Hardware Port: (.*)$/.exec(l))) { cur = { port: m[1].trim() }; ports.push(cur); }
+    else if (cur && (m = /^Device: (.*)$/.exec(l))) cur.dev = m[1].trim();
+    else if (cur && (m = /^Ethernet Address: (.*)$/.exec(l))) cur.hw = m[1].trim().toLowerCase();
+  });
+  const defDev = sh("/sbin/route -n get default 2>/dev/null | awk '/interface:/{print $2}'");
+  const rows = ports.filter(p => p.dev).map(p => {
+    const ifc = sh('/sbin/ifconfig ' + p.dev + ' 2>/dev/null');
+    const v4 = (ifc.match(/\binet (\d+\.\d+\.\d+\.\d+)/g) || []).map(x => x.split(' ')[1]);
+    const v6 = (ifc.match(/\binet6 ([0-9a-f:]+)/g) || []).map(x => x.split(' ')[1]).filter(a => !/^fe80:/i.test(a));
+    const ether = ((/\bether ([0-9a-f:]{17})/i.exec(ifc) || [])[1] || '').toLowerCase();
+    const active = /status: active/.test(ifc) || v4.length > 0;
+    return Object.assign(p, { v4, v6, ether, active, def: p.dev === defDev });
+  }).filter(p => p.active || !/thunderbolt|bridge/i.test(p.port));
+  dbg('network ports', rows);
+  if (rows.length) {
+    const showMac = env('MACINFO_SERIALS') !== '0';
+    const pw = Math.max(...rows.map(r => r.port.length)), dw = Math.max(...rows.map(r => r.dev.length));
+    const iw = Math.max(13, ...rows.map(r => (r.v4[0] || 'not connected').length));
+    const mw = Math.max(0, ...rows.map(r => (r.hw || '').length));
+    out.push('  ' + label('Network'));
+    rows.sort((a, b) => b.def - a.def || b.active - a.active);
+    rows.forEach(r => {
+      const dot = r.active ? (r.v4.length ? green('●') : yellow('●')) : dim('○');
+      const ip = r.v4[0] ? bold(pad(r.v4[0], iw)) : dim(pad(r.active ? 'no IPv4' : 'not connected', iw));
+      const mac = showMac && r.hw ? '  ' + serial(pad(r.hw, mw)) : '';
+      out.push('  ' + dot + ' ' + pad(r.port, pw) + '  ' + dim(pad(r.dev, dw)) + '  ' + ip + mac +
+               (r.def ? '  ' + accent('default') : ''));
+      const extra = [];
+      if (r.v4.length > 1) extra.push('also ' + r.v4.slice(1).join(', '));
+      if (r.v6.length) extra.push('IPv6 ' + r.v6[0]);
+      if (showMac && r.ether && r.hw && r.ether !== r.hw) extra.push('using private address ' + r.ether);
+      if (extra.length) out.push('    ' + ' '.repeat(pw + dw + 4) + dim(extra.join(' · ')));
+    });
+    out.push(rule);
+  }
 }
 
 // Serial numbers, always last: copy everything above this block to leave them
