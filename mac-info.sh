@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.0.1
+VERSION=1.0.2
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -85,6 +85,9 @@ for (const [name, f] of productSources) {
   dbg('model name from ' + name, v || '(none)');
   if (v && !product) { product = v; if (!DEBUG) break; }
 }
+if (DEBUG && !product) dbg('ioreg lines naming a product', sh(
+  "/usr/sbin/ioreg -lw0 -p IODeviceTree | grep -iE 'product-name|marketing|\"model\"|product-description' | head -8; " +
+  "/usr/sbin/ioreg -lw0 | grep -iE 'product-name|marketing-name' | head -4").split('\n'));
 product = product || kind;
 
 // Chip
@@ -142,11 +145,11 @@ const nBuiltin = displays.filter(d => d.builtin).length, nExt = displays.length 
 
 // AppleCare / warranty: what System Settings > General > About > Coverage cached
 // in ~/Library/Application Support/com.apple.NewDeviceOutreach. No network call.
-const warranty = (() => {
+const warranty = (() => { try {
   const dir = env('HOME') + '/Library/Application Support/com.apple.NewDeviceOutreach';
   // Every file under it, sub-folders (caches/) included: plists and JSON.
   const fm = $.NSFileManager.defaultManager;
-  const names = (ObjC.deepUnwrap(fm.subpathsOfDirectoryAtPath(dir)) || []).filter(n => {
+  const names = (ObjC.deepUnwrap(fm.subpathsOfDirectoryAtPathError(dir, null)) || []).filter(n => {
     const isDir = Ref(); return fm.fileExistsAtPathIsDirectory(dir + '/' + n, isDir) && !isDir[0];
   });
   const leaves = [];
@@ -178,6 +181,7 @@ const warranty = (() => {
                 texts.find(l => /warranty/i.test(l.v));
   return { found: names.length > 0, end: ends.length ? new Date(Math.max(...ends)) : null,
            name: named ? named.v : '', applecare: leaves.some(l => /applecare/i.test(String(l.v)) || /applecare/i.test(l.key)) };
+  } catch (e) { dbg('warranty error', String(e)); return { found: false, end: null, name: '', applecare: false }; }
 })();
 
 // --- output -----------------------------------------------------------------
