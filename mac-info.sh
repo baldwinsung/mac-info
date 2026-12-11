@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.0.2
+VERSION=1.1.0
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -70,7 +70,9 @@ const productSources = [
   ['ioreg IODeviceTree any', () => sh("/usr/sbin/ioreg -arp IODeviceTree -k product-name | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
   ['ioreg product-name (plist)', () => sh("/usr/sbin/ioreg -ar -k product-name | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
   ['ioreg product-name (text)', () => {
-    const m = /"product-name" = <("?)([^>"]*)"?>/.exec(sh('/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice'));
+    // macOS 27: a nested device-tree node, e.g. | |  "product-name" = <"MacBook Pro (16-inch, M5 Pro)">
+    const m = /"product-name" = <("?)([^>"]*)"?>/.exec(sh("/usr/sbin/ioreg -lw0 -p IODeviceTree | grep -m1 '\"product-name\" = <'") ||
+                                                       sh('/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice'));
     if (!m) return '';
     return m[1] ? m[2] : (m[2].match(/../g) || []).map(h => String.fromCharCode(parseInt(h, 16))).join('');
   }],
@@ -143,46 +145,35 @@ gpus.forEach(g => (g.spdisplays_ndrvs || []).forEach(d => {
 displays.sort((a, b) => b.builtin - a.builtin);
 const nBuiltin = displays.filter(d => d.builtin).length, nExt = displays.length - nBuiltin;
 
-// AppleCare / warranty: what System Settings > General > About > Coverage cached
-// in ~/Library/Application Support/com.apple.NewDeviceOutreach. No network call.
-const warranty = (() => { try {
-  const dir = env('HOME') + '/Library/Application Support/com.apple.NewDeviceOutreach';
-  // Every file under it, sub-folders (caches/) included: plists and JSON.
-  const fm = $.NSFileManager.defaultManager;
-  const names = (ObjC.deepUnwrap(fm.subpathsOfDirectoryAtPathError(dir, null)) || []).filter(n => {
-    const isDir = Ref(); return fm.fileExistsAtPathIsDirectory(dir + '/' + n, isDir) && !isDir[0];
-  });
-  const leaves = [];
-  const walk = (o, path, file) => {
-    if (o instanceof Date || o === null || typeof o !== 'object') { leaves.push({ key: path, v: o, file }); return; }
-    Object.keys(o).forEach(k => walk(o[k], path ? path + '.' + k : k, file));
-  };
-  names.forEach(n => {
-    const p = dir + '/' + n;
-    let o = $.NSDictionary.dictionaryWithContentsOfFile(p);
-    if (o.isNil()) o = $.NSArray.arrayWithContentsOfFile(p);
-    if (!o.isNil()) { walk(ObjC.deepUnwrap(o), '', n); return; }
-    const txt = $.NSString.stringWithContentsOfFileEncodingError(p, $.NSUTF8StringEncoding, null);
-    if (txt.isNil()) return;
-    try { walk(JSON.parse(txt.js), '', n); } catch (e) { dbg('warranty file not plist/JSON', n); }
-  });
-  dbg('warranty files', names);
-  dbg('warranty keys', leaves.map(l => l.file + ': ' + l.key + ' = ' + (l.v instanceof Date ? l.v.toISOString() : String(l.v).slice(0, 80))));
-  const toDate = v => {
-    if (v instanceof Date) return v;
-    if (typeof v === 'number') return v > 1e12 ? new Date(v) : v > 1e9 ? new Date(v * 1000) : null;
-    if (typeof v === 'string' && /\b(19|20)\d\d\b/.test(v)) { const d = new Date(v); return isNaN(d) ? null : d; }
-    return null;
-  };
-  const ends = leaves.filter(l => /(end|expir)/i.test(l.key.split('.').pop())).map(l => toDate(l.v)).filter(Boolean);
-  const texts = leaves.filter(l => typeof l.v === 'string' && /[a-z]/i.test(l.v) && l.v.length < 80);
-  const named = texts.find(l => /applecare/i.test(l.v)) ||
-                texts.find(l => /(coverage|warranty|agreement|plan).*(desc|name|label|title|type)/i.test(l.key)) ||
-                texts.find(l => /warranty/i.test(l.v));
-  return { found: names.length > 0, end: ends.length ? new Date(Math.max(...ends)) : null,
-           name: named ? named.v : '', applecare: leaves.some(l => /applecare/i.test(String(l.v)) || /applecare/i.test(l.key)) };
-  } catch (e) { dbg('warranty error', String(e)); return { found: false, end: null, name: '', applecare: false }; }
-})();
+// AppleCare / warranty: what System Settings > General > About > Coverage cached,
+// one JSON per device on the Apple Account, in ~/Library/Application Support/
+// com.apple.NewDeviceOutreach/caches/coverageDetails/<serial>.json
+// (coverageLabel "Limited Warranty" / "AppleCare+" / "Coverage Expired",
+// settingsCoverageSection.coverageExpirationLabel "Expires September 22, 2027").
+// This Mac is the file named after its serial. No network call.
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const coverage = (() => { try {
+  const dir = env('HOME') + '/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails';
+  const files = (ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(dir, null)) || [])
+    .filter(n => /\.json$/.test(n));
+  return files.map(n => {
+    const txt = $.NSString.stringWithContentsOfFileEncodingError(dir + '/' + n, $.NSUTF8StringEncoding, null);
+    let j = {}; try { j = JSON.parse(txt.js); } catch (e) { return null; }
+    const flat = [], walk = (o, k) => (o && typeof o === 'object') ? Object.keys(o).forEach(x => walk(o[x], k ? k + '.' + x : x)) : flat.push([k, o]);
+    walk(j, '');
+    dbg('coverage ' + n, flat.map(([k, v]) => k + ' = ' + String(v).slice(0, 90)));
+    const sec = j.settingsCoverageSection || {};
+    const expText = sec.coverageExpirationLabel || (flat.find(([k, v]) => /expir|enddate/i.test(k) && typeof v === 'string' && /\d{4}/.test(v)) || [])[1] || '';
+    const md = /([A-Z][a-z]+) (\d{1,2}), (\d{4})/.exec(expText), iso = /(\d{4})-(\d\d)-(\d\d)/.exec(expText);
+    const end = md && MONTHS.indexOf(md[1]) >= 0 ? new Date(+md[3], MONTHS.indexOf(md[1]), +md[2])
+              : iso ? new Date(+iso[1], +iso[2] - 1, +iso[3]) : null;
+    const kindOf = (flat.find(([k, v]) => typeof v === 'string' && / for your ([a-z ]+?)[.,]?$/i.test(v)) || [])[1];
+    return { serial: j.serialNumber || n.replace(/\.json$/, ''), label: j.coverageLabel || '', expText, end,
+             device: kindOf ? / for your ([a-z ]+?)[.,]?$/i.exec(kindOf)[1] : '' };
+  }).filter(Boolean);
+} catch (e) { dbg('coverage error', String(e)); return []; } })();
+const myCoverage = coverage.find(c => c.serial === hw.serial_number);
+const otherCoverage = coverage.filter(c => c !== myCoverage);
 
 // --- output -----------------------------------------------------------------
 const host = sh('/usr/sbin/scutil --get LocalHostName') || sh('hostname -s');
@@ -213,28 +204,40 @@ serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) +
 if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
 
 if (env('MACINFO_WARRANTY') !== '0') {
-  out.push(rule, '  ' + label('AppleCare / warranty') + dim('  (this Mac)'));
-  const ymd = d => d.toISOString().slice(0, 10);
+  out.push(rule, '  ' + label('AppleCare / warranty'));
+  const fmt = d => MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
   const span = days => { const a = Math.abs(days);
     if (a < 60) return a + ' day' + (a === 1 ? '' : 's');
     if (a < 730) return Math.round(a / 30.44) + ' months';
     const y = Math.floor(a / 365.25), m = Math.round((a - y * 365.25) / 30.44);
     return y + ' year' + (y > 1 ? 's' : '') + (m ? ' ' + m + ' month' + (m > 1 ? 's' : '') : ''); };
-  if (warranty.end) {
-    const days = Math.round((warranty.end - Date.now()) / 864e5);
-    const plan = warranty.name || (warranty.applecare ? 'AppleCare' : 'Coverage');
-    out.push(...row('Coverage', bold(plan)));
-    out.push(...row('Status',
-      days < 0  ? red('● Expired') + '  ' + ymd(warranty.end) + dim('  (' + span(days) + ' ago)') :
-      days <= 60 ? yellow('● Expiring soon') + '  ' + ymd(warranty.end) + dim('  (in ' + span(days) + ')') :
-                   green('● Active') + '  until ' + ymd(warranty.end) + dim('  (' + span(days) + ' left)')));
+  // Status from the end date when there is one, else from the label alone.
+  const status = c => {
+    const expired = /expired/i.test(c.label);
+    if (c.end) {
+      const days = Math.ceil((c.end - Date.now()) / 864e5);
+      if (days < 0) return red('● Expired') + '  ' + fmt(c.end) + dim('  (' + span(days) + ' ago)');
+      if (days <= 60) return yellow('● Expiring soon') + '  ' + fmt(c.end) + dim('  (in ' + span(days) + ')');
+      return green('● Active') + '  until ' + fmt(c.end) + dim('  (' + span(days) + ' left)');
+    }
+    return expired ? red('● Expired') : c.label ? green('● Active') + dim('  (no end date given)') : dim('unknown');
+  };
+  if (myCoverage) {
+    const plan = /expired/i.test(myCoverage.label) ? 'No coverage' : (myCoverage.label || 'Coverage');
+    out.push(...row('This Mac', bold(plan)));
+    out.push(...row('Status', status(myCoverage)));
   } else {
-    out.push('  ' + dim(warranty.found ? 'macOS has coverage data cached but no end date in it.'
-                                       : 'No coverage data cached on this Mac yet.'));
-    out.push('  ' + dim('Open System Settings › General › About (Coverage) once, then run this again,'));
-    out.push('  ' + dim('or look up the serial above at https://checkcoverage.apple.com'));
+    out.push('  ' + dim('No coverage data cached for this Mac yet. Open System Settings › General ›'));
+    out.push('  ' + dim('About once (it fetches Coverage), then run this again, or look up the serial'));
+    out.push('  ' + dim('above at https://checkcoverage.apple.com'));
   }
-  out.push('  ' + dim('Displays and other accessories are not covered here.'));
+  if (otherCoverage.length) {
+    out.push('  ' + dim('Other devices on this Apple Account (cached by macOS):'));
+    const sw = Math.max(...otherCoverage.map(c => c.serial.length)), dw = Math.max(...otherCoverage.map(c => c.device.length));
+    otherCoverage.forEach(c => out.push(IND + serial(pad(c.serial, sw)) + '  ' + pad(c.device, dw) + '  ' +
+      (/expired/i.test(c.label) && !c.end ? red('● Expired') : (c.label && !/expired/i.test(c.label) ? bold(c.label) + '  ' : '') + status(c))));
+  }
+  out.push('  ' + dim('External displays are not covered here.'));
 }
 out.push('');
 out.join('\n');

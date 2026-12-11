@@ -9,9 +9,9 @@ so you can copy the hardware lines into a ticket, a chat or an inventory without
 pasting any serials by accident.
 
 ```
-    my-mac  MacBook Pro (16-inch, 2026)
+    my-mac  MacBook Pro (16-inch, M5 Pro)
   ─────────────────────────────────────────────────────────────────
-  Model      MacBook Pro (16-inch, 2026)
+  Model      MacBook Pro (16-inch, M5 Pro)
              Model identifier Mac17,8
   Chip       Apple M5 Pro
              18-core CPU (6P + 12E) · 20-core GPU
@@ -28,16 +28,18 @@ pasting any serials by accident.
              4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
   ─────────────────────────────────────────────────────────────────
   Serial numbers
-  Mac        MacBook Pro (16-inch, 2026)  XXXXXXXXXX
+  Mac        MacBook Pro (16-inch, M5 Pro)  XXXXXXXXXX
   Display 2  Thunderbolt Display          C02XXXXXXXXX
   Display 3  Thunderbolt Display          C02XXXXXXXXX
   Display 4  Thunderbolt Display          C02XXXXXXXXX
   The built-in display has no serial of its own.
   ─────────────────────────────────────────────────────────────────
-  AppleCare / warranty  (this Mac)
-  Coverage   AppleCare+ for Mac
-  Status     ● Active  until 2028-01-15  (13 months left)
-  Displays and other accessories are not covered here.
+  AppleCare / warranty
+  This Mac   Limited Warranty
+  Status     ● Active  until September 22, 2027  (9 months left)
+  Other devices on this Apple Account (cached by macOS):
+             XXXXXXXXXX  headphones  ● Expired
+  External displays are not covered here.
 ```
 
 In a terminal it is in colour; piped or with `--no-color` it is plain text.
@@ -85,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/baldwinsung/mac-info/main/mac-info.
 | macOS | `sw_vers`; the name from a built-in table, or Setup Assistant's license file for newer releases |
 | Displays | `system_profiler SPDisplaysDataType` |
 | Display serials | `ioreg` (`DisplayAttributes` › `ProductAttributes` › `AlphanumericSerialNumber`), matched to each display by its EDID serial. If a display doesn't report one, its EDID serial is shown instead, marked `EDID` |
-| AppleCare / warranty | the coverage macOS caches in `~/Library/Application Support/com.apple.NewDeviceOutreach` when you open **System Settings › General › About**. No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
+| AppleCare / warranty | what macOS caches when you open **System Settings › General › About**: one file per device on your Apple Account in `~/Library/Application Support/com.apple.NewDeviceOutreach/caches/coverageDetails/<serial>.json` (plan, e.g. Limited Warranty or AppleCare+, and the expiry date). This Mac is the file named after its serial; the others (AirPods, iPhone…) are listed below it. No network call: if nothing is cached yet, open that pane once, or look the serial up at [checkcoverage.apple.com](https://checkcoverage.apple.com) |
 
 ```mermaid
 flowchart LR
