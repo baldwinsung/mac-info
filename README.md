@@ -29,8 +29,11 @@ pasting any serials by accident.
              4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
   ─────────────────────────────────────────────────────────────────
   AppleCare / warranty
-  MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
-  AirPods 4                     - No coverage      - ● Expired
+  ● MacBook Pro (16-inch, M5 Pro)                            ACTIVE
+    Limited Warranty · until September 22, 2027
+    █████████████████████████████░░░░░░░░░  9 of 12 months left
+  ● AirPods 4                                               EXPIRED
+    No coverage
   External displays are not covered here.
   ─────────────────────────────────────────────────────────────────
   Serial numbers
@@ -42,7 +45,10 @@ pasting any serials by accident.
   The built-in display has no serial of its own.
 ```
 
-In a terminal it is in colour; piped or with `--no-color` it is plain text.
+In a terminal it is in colour (green / yellow / red status dots and badges); piped or
+with `--no-color` it is plain text, and the ACTIVE / ENDING SOON / EXPIRED badges still
+say it in words. The bar is drawn only for Apple's one-year Limited Warranty, whose
+length is known; within 60 days of the end it turns yellow and suggests AppleCare+.
 
 ## Run it
 

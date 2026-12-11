@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.4.0
+VERSION=1.5.0
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -232,8 +232,12 @@ otherCoverage.forEach(c => { c.what = c.model ? c.model + (c.btName && c.btName 
                                               : c.btName || 'model unknown (not paired with this Mac)'; });
 const cap = w => w ? w[0].toUpperCase() + w.slice(1) : 'Device';
 
-// AppleCare / warranty: one line per device, this Mac first:
-//   MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
+// AppleCare / warranty: two lines per device, this Mac first; status badge on
+// the right; a bar for Apple's one-year Limited Warranty (the only plan whose
+// length is known: the cache has no start date):
+//   ● MacBook Pro (16-inch, M5 Pro)                      ACTIVE
+//     Limited Warranty · until September 22, 2027
+//     ████████████████████████████░░░░░░░░░░  9 of 12 months left
 if (env('MACINFO_WARRANTY') !== '0') {
   out.push('  ' + label('AppleCare / warranty'));
   const fmt = d => MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
@@ -242,24 +246,34 @@ if (env('MACINFO_WARRANTY') !== '0') {
     if (a < 730) return Math.round(a / 30.44) + ' months';
     const y = Math.floor(a / 365.25), m = Math.round((a - y * 365.25) / 30.44);
     return y + ' year' + (y > 1 ? 's' : '') + (m ? ' ' + m + ' month' + (m > 1 ? 's' : '') : ''); };
-  // Status from the end date when there is one, else from the label alone.
-  const status = c => {
-    if (c.end) {
-      const days = Math.ceil((c.end - Date.now()) / 864e5);
-      if (days < 0) return red('● Expired') + '  ' + fmt(c.end) + dim('  (' + span(days) + ' ago)');
-      if (days <= 60) return yellow('● Expiring soon') + '  ' + fmt(c.end) + dim('  (in ' + span(days) + ')');
-      return green('● Active') + '  until ' + fmt(c.end) + dim('  (' + span(days) + ' left)');
+  const SUB = '    ';
+  const device = (name, c) => {
+    const days = c && c.end ? Math.ceil((c.end - Date.now()) / 864e5) : null;
+    const expired = c && (days !== null ? days < 0 : /expired/i.test(c.label));
+    const plan = !c ? '' : /expired/i.test(c.label) ? 'No coverage' : (c.label || 'Coverage');
+    const [paint, badge] = !c ? [dim, 'NOT CACHED'] : expired ? [red, 'EXPIRED'] :
+      days !== null && days <= 60 ? [yellow, 'ENDING SOON'] : c.label ? [green, 'ACTIVE'] : [dim, 'UNKNOWN'];
+    const head = '  ' + paint('●') + ' ' + bold(name);
+    out.push(head + ' '.repeat(Math.max(2, width - [...vis(head)].length - badge.length)) + paint(badge));
+    if (!c) {
+      out.push(SUB + dim('Not cached yet: open System Settings › General › About once,'));
+      out.push(SUB + dim('or look up the serial below at https://checkcoverage.apple.com'));
+      return;
     }
-    return /expired/i.test(c.label) ? red('● Expired') : c.label ? green('● Active') + dim('  (no end date given)') : dim('unknown');
+    const bar = days !== null && days >= 0 && days <= 366 && /limited warranty/i.test(c.label);
+    const when = days === null ? '' : days < 0 ? 'ended ' + fmt(c.end) + ' · ' + span(days) + ' ago'
+                                               : 'until ' + fmt(c.end) + (bar ? '' : ' · ' + span(days) + ' left');
+    out.push(SUB + [plan, when].filter(Boolean).join(dim(' · ')));
+    if (bar) {
+      const BAR = Math.max(20, Math.min(38, width - 24)), full = Math.round(BAR * Math.min(days, 365) / 365);
+      const left = Math.max(0, Math.round(days / 30.44));
+      out.push(SUB + paint('█'.repeat(full)) + dim('░'.repeat(BAR - full)) + '  ' + left + ' of 12 months left');
+    }
+    if (days !== null && days >= 0 && days <= 60)
+      out.push(SUB + yellow('→') + ' ' + dim('Add or extend AppleCare+: System Settings › General › About'));
   };
-  const plan = c => /expired/i.test(c.label) ? 'No coverage' : (c.label || 'Coverage');
-  const lines = [];
-  if (myCoverage) lines.push([product, plan(myCoverage), status(myCoverage)]);
-  else lines.push([product, 'Not cached yet', dim('open System Settings › General › About once, or checkcoverage.apple.com')]);
-  otherCoverage.forEach(c => lines.push([c.model || c.btName || cap(c.device), plan(c), status(c)]));
-  const n0 = Math.max(...lines.map(l => l[0].length)), n1 = Math.max(...lines.map(l => l[1].length));
-  const sep = dim(' - ');
-  lines.forEach(l => out.push('  ' + bold(pad(l[0], n0)) + sep + pad(l[1], n1) + sep + l[2]));
+  device(product, myCoverage);
+  otherCoverage.forEach(c => device(c.model || c.btName || cap(c.device), c));
   out.push('  ' + dim('External displays are not covered here.'));
   out.push(rule);
 }
