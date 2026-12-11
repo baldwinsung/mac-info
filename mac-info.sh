@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.0.0
+VERSION=1.0.1
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -64,6 +64,10 @@ dbg('SPHardwareDataType keys', Object.keys(hw));
 // device tree (Apple Silicon), the name cache About This Mac keeps, then the
 // ServerInformation model table. Falls back to machine_name ("MacBook Pro").
 const productSources = [
+  // Apple Silicon keeps it on the device tree's "product" node (IODeviceTree
+  // plane, not the default IOService one); PlistBuddy decodes the data value.
+  ['ioreg IODeviceTree product', () => sh("/usr/sbin/ioreg -arp IODeviceTree -n product -d1 | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
+  ['ioreg IODeviceTree any', () => sh("/usr/sbin/ioreg -arp IODeviceTree -k product-name | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
   ['ioreg product-name (plist)', () => sh("/usr/sbin/ioreg -ar -k product-name | /usr/libexec/PlistBuddy -c 'print :0:product-name' /dev/stdin 2>/dev/null")],
   ['ioreg product-name (text)', () => {
     const m = /"product-name" = <("?)([^>"]*)"?>/.exec(sh('/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice'));
@@ -140,7 +144,11 @@ const nBuiltin = displays.filter(d => d.builtin).length, nExt = displays.length 
 // in ~/Library/Application Support/com.apple.NewDeviceOutreach. No network call.
 const warranty = (() => {
   const dir = env('HOME') + '/Library/Application Support/com.apple.NewDeviceOutreach';
-  const names = ObjC.deepUnwrap($.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(dir, null)) || [];
+  // Every file under it, sub-folders (caches/) included: plists and JSON.
+  const fm = $.NSFileManager.defaultManager;
+  const names = (ObjC.deepUnwrap(fm.subpathsOfDirectoryAtPath(dir)) || []).filter(n => {
+    const isDir = Ref(); return fm.fileExistsAtPathIsDirectory(dir + '/' + n, isDir) && !isDir[0];
+  });
   const leaves = [];
   const walk = (o, path, file) => {
     if (o instanceof Date || o === null || typeof o !== 'object') { leaves.push({ key: path, v: o, file }); return; }
@@ -150,14 +158,17 @@ const warranty = (() => {
     const p = dir + '/' + n;
     let o = $.NSDictionary.dictionaryWithContentsOfFile(p);
     if (o.isNil()) o = $.NSArray.arrayWithContentsOfFile(p);
-    if (!o.isNil()) walk(ObjC.deepUnwrap(o), '', n);
+    if (!o.isNil()) { walk(ObjC.deepUnwrap(o), '', n); return; }
+    const txt = $.NSString.stringWithContentsOfFileEncodingError(p, $.NSUTF8StringEncoding, null);
+    if (txt.isNil()) return;
+    try { walk(JSON.parse(txt.js), '', n); } catch (e) { dbg('warranty file not plist/JSON', n); }
   });
   dbg('warranty files', names);
   dbg('warranty keys', leaves.map(l => l.file + ': ' + l.key + ' = ' + (l.v instanceof Date ? l.v.toISOString() : String(l.v).slice(0, 80))));
   const toDate = v => {
     if (v instanceof Date) return v;
     if (typeof v === 'number') return v > 1e12 ? new Date(v) : v > 1e9 ? new Date(v * 1000) : null;
-    if (typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v)) { const d = new Date(v); return isNaN(d) ? null : d; }
+    if (typeof v === 'string' && /\b(19|20)\d\d\b/.test(v)) { const d = new Date(v); return isNaN(d) ? null : d; }
     return null;
   };
   const ends = leaves.filter(l => /(end|expir)/i.test(l.key.split('.').pop())).map(l => toDate(l.v)).filter(Boolean);
