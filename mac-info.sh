@@ -1,9 +1,9 @@
 #!/bin/bash
 # mac-info -- "About This Mac" in the terminal.
 #
-# Model, chip, memory, storage, macOS, every display, then the serial numbers in
-# a block of their own (so the hardware lines copy without them), then the
-# AppleCare / warranty status macOS has cached for this Mac. Read-only.
+# Model, chip, memory, storage, macOS, every display, the AppleCare / warranty
+# status macOS has cached, then the serial numbers last, in a block of their own
+# (so everything above copies without them). Read-only.
 #
 #   mac-info                       everything
 #   mac-info --without-warranty    no AppleCare / warranty section
@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.3.0
+VERSION=1.4.0
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -227,24 +227,15 @@ out.push(...row('Displays', bold(String(displays.length)),
 displays.forEach((d, i) => out.push(IND + accent(String(i + 1)) + '  ' + pad(d.name, nw) + '  ' + dim(d.res)));
 out.push(rule);
 
-// Serial numbers: copy everything above this block to leave them out. Other
-// devices on the Apple Account (AirPods...) come from macOS's coverage cache.
+// Names for the other covered devices (serials block + warranty lines).
 otherCoverage.forEach(c => { c.what = c.model ? c.model + (c.btName && c.btName !== c.model ? ' · ' + c.btName : '')
                                               : c.btName || 'model unknown (not paired with this Mac)'; });
 const cap = w => w ? w[0].toUpperCase() + w.slice(1) : 'Device';
-const serials = [['Mac', product, hw.serial_number || '']];
-displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
-otherCoverage.forEach(c => serials.push([cap(c.device), c.what, c.serial]));
-const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
-out.push('  ' + label('Serial numbers'));
-serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
-  (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
-if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
 
 // AppleCare / warranty: one line per device, this Mac first:
 //   MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
 if (env('MACINFO_WARRANTY') !== '0') {
-  out.push(rule, '  ' + label('AppleCare / warranty'));
+  out.push('  ' + label('AppleCare / warranty'));
   const fmt = d => MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
   const span = days => { const a = Math.abs(days);
     if (a < 60) return a + ' day' + (a === 1 ? '' : 's');
@@ -270,7 +261,19 @@ if (env('MACINFO_WARRANTY') !== '0') {
   const sep = dim(' - ');
   lines.forEach(l => out.push('  ' + bold(pad(l[0], n0)) + sep + pad(l[1], n1) + sep + l[2]));
   out.push('  ' + dim('External displays are not covered here.'));
+  out.push(rule);
 }
+
+// Serial numbers, always last: copy everything above this block to leave them
+// out. Other devices on the Apple Account (AirPods...) come from macOS's coverage cache.
+const serials = [['Mac', product, hw.serial_number || '']];
+displays.forEach((d, i) => { if (!d.builtin) serials.push(['Display ' + (i + 1), d.name, d.serial]); });
+otherCoverage.forEach(c => serials.push([cap(c.device), c.what, c.serial]));
+const w0 = Math.max(...serials.map(s => s[0].length)), w1 = Math.max(...serials.map(s => s[1].length));
+out.push('  ' + label('Serial numbers'));
+serials.forEach(s => out.push('  ' + pad(s[0], w0) + '  ' + dim(pad(s[1], w1)) + '  ' +
+  (s[2] ? (s[2].startsWith('EDID ') ? dim(s[2]) : serial(s[2])) : dim('not reported'))));
+if (nBuiltin) out.push('  ' + dim('The built-in display has no serial of its own.'));
 out.push('');
 out.join('\n');
 JS

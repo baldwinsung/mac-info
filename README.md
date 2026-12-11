@@ -1,10 +1,11 @@
 # mac-info
 
 **About This Mac, in the terminal.** One read-only script that shows the model,
-chip, memory, storage, macOS version, every connected display, the serial numbers
-of the Mac and its external displays, and the AppleCare / warranty status.
+chip, memory, storage, macOS version, every connected display, the AppleCare /
+warranty status, and the serial numbers of the Mac, its external displays and
+your other covered devices (AirPods...).
 
-The serial numbers come in a block of their own **after** the hardware summary,
+The serial numbers always come **last**, in a block of their own,
 so you can copy the hardware lines into a ticket, a chat or an inventory without
 pasting any serials by accident.
 
@@ -27,6 +28,11 @@ pasting any serials by accident.
              3  Thunderbolt Display                 2560 × 1440 @ 60 Hz
              4  Thunderbolt Display                 2560 × 1440 @ 60 Hz
   ─────────────────────────────────────────────────────────────────
+  AppleCare / warranty
+  MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
+  AirPods 4                     - No coverage      - ● Expired
+  External displays are not covered here.
+  ─────────────────────────────────────────────────────────────────
   Serial numbers
   Mac         MacBook Pro (16-inch, M5 Pro)  XXXXXXXXXX
   Display 2   Thunderbolt Display            C02XXXXXXXXX
@@ -34,11 +40,6 @@ pasting any serials by accident.
   Display 4   Thunderbolt Display            C02XXXXXXXXX
   Headphones  AirPods 4 · My AirPods         XXXXXXXXXX
   The built-in display has no serial of its own.
-  ─────────────────────────────────────────────────────────────────
-  AppleCare / warranty
-  MacBook Pro (16-inch, M5 Pro) - Limited Warranty - ● Active  until September 22, 2027  (9 months left)
-  AirPods 4                     - No coverage      - ● Expired
-  External displays are not covered here.
 ```
 
 In a terminal it is in colour; piped or with `--no-color` it is plain text.
