@@ -13,7 +13,7 @@
 # Needs nothing beyond macOS: system_profiler/ioreg for the data, JavaScript
 # for Automation (osascript) to read it. No python, no jq, no sudo.
 # https://github.com/baldwinsung/mac-info  (MIT)
-VERSION=1.1.0
+VERSION=1.2.0
 
 usage() { sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 [ "$(uname -s)" = Darwin ] || { echo "mac-info: macOS only" >&2; exit 1; }
@@ -175,6 +175,39 @@ const coverage = (() => { try {
 const myCoverage = coverage.find(c => c.serial === hw.serial_number);
 const otherCoverage = coverage.filter(c => c !== myCoverage);
 
+// Other devices' model: from this Mac's Bluetooth list, when a paired device
+// reports the same serial (AirPods/Beats usually do). Apple product IDs ->
+// model; unknown IDs show the device's Bluetooth name. Only devices that have
+// paired with this Mac can be named; the rest keep the word from the cache.
+const APPLE_AUDIO = { '0x2002': 'AirPods (1st generation)', '0x200F': 'AirPods (2nd generation)',
+  '0x2013': 'AirPods (3rd generation)', '0x2019': 'AirPods 4', '0x201B': 'AirPods 4 (ANC)',
+  '0x200E': 'AirPods Pro', '0x2014': 'AirPods Pro (2nd generation)', '0x2024': 'AirPods Pro (2nd generation, USB-C)',
+  '0x200A': 'AirPods Max', '0x201F': 'AirPods Max (USB-C)',
+  '0x200B': 'Powerbeats Pro', '0x2012': 'Beats Fit Pro', '0x2017': 'Beats Studio Pro' };
+if (otherCoverage.length && env('MACINFO_WARRANTY') !== '0') {
+  const bt = [];
+  const walkBt = o => {
+    if (Array.isArray(o)) return o.forEach(walkBt);
+    if (!o || typeof o !== 'object') return;
+    Object.keys(o).forEach(k => {
+      const v = o[k];
+      if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).some(x => /^device_/.test(x))) {
+        const serials = Object.keys(v).filter(x => /serial/i.test(x)).map(x => String(v[x]).trim()).filter(Boolean);
+        bt.push({ name: k, pid: String(v.device_productID || '').replace(/^0x/i, '0x').toUpperCase().replace(/^0X/, '0x'),
+                  type: v.device_minorType || '', serials });
+      } else walkBt(v);
+    });
+  };
+  walkBt(prof('SPBluetoothDataType'));
+  dbg('bluetooth devices', bt);
+  otherCoverage.forEach(c => {
+    const d = bt.find(b => b.serials.some(x => x.toUpperCase() === c.serial.toUpperCase()));
+    if (!d) return;
+    c.model = APPLE_AUDIO[d.pid] || '';
+    c.btName = d.name;
+  });
+}
+
 // --- output -----------------------------------------------------------------
 const host = sh('/usr/sbin/scutil --get LocalHostName') || sh('hostname -s');
 const L = 11, IND = ' '.repeat(2 + L);
@@ -233,8 +266,10 @@ if (env('MACINFO_WARRANTY') !== '0') {
   }
   if (otherCoverage.length) {
     out.push('  ' + dim('Other devices on this Apple Account (cached by macOS):'));
-    const sw = Math.max(...otherCoverage.map(c => c.serial.length)), dw = Math.max(...otherCoverage.map(c => c.device.length));
-    otherCoverage.forEach(c => out.push(IND + serial(pad(c.serial, sw)) + '  ' + pad(c.device, dw) + '  ' +
+    otherCoverage.forEach(c => { c.what = c.model ? c.model + (c.btName && c.btName !== c.model ? ' · ' + c.btName : '')
+                                                  : c.btName || c.device; });
+    const sw = Math.max(...otherCoverage.map(c => c.serial.length)), dw = Math.max(...otherCoverage.map(c => c.what.length));
+    otherCoverage.forEach(c => out.push(IND + serial(pad(c.serial, sw)) + '  ' + pad(c.what, dw) + '  ' +
       (/expired/i.test(c.label) && !c.end ? red('● Expired') : (c.label && !/expired/i.test(c.label) ? bold(c.label) + '  ' : '') + status(c))));
   }
   out.push('  ' + dim('External displays are not covered here.'));
